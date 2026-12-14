@@ -87,7 +87,7 @@ fn main() -> anyhow::Result<()> {
 
     #[cfg(target_os = "linux")]
     if env::tsi_enabled() {
-        env::enable_dummy_interface();
+        env::enable_tsi_addresses();
     }
 
     #[cfg(target_os = "freebsd")]
