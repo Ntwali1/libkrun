@@ -2,6 +2,7 @@ use libc::{
     IFF_NO_PI, IFF_TAP, IFF_VNET_HDR, TUN_F_CSUM, TUN_F_TSO4, TUN_F_TSO6, TUN_F_UFO, c_char, c_int,
     ifreq,
 };
+use nix::errno::Errno;
 use nix::fcntl::{FcntlArg, OFlag, fcntl, open};
 use nix::sys::stat::Mode;
 use nix::unistd::{read, write};
@@ -108,7 +109,14 @@ impl NetBackend for Tap {
 
     /// Try to write a frame to the tap device.
     fn write_frame(&mut self, _hdr_len: usize, buf: &mut [u8]) -> Result<(), WriteError> {
-        let ret = write(&self.fd, buf).map_err(|e| WriteError::Internal(e.into()))?;
+        let ret = match write(&self.fd, buf) {
+            Ok(ret) => ret,
+            // The fd is non-blocking: a full send buffer is not an error.
+            // Keep the frame; the worker resends it when the tap is
+            // writeable again, as for the unixgram backend.
+            Err(Errno::EAGAIN) => return Err(WriteError::NothingWritten),
+            Err(e) => return Err(WriteError::Internal(e.into())),
+        };
         debug!("Written frame size={}, written={}", buf.len(), ret);
         Ok(())
     }
