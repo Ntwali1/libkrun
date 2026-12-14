@@ -14,6 +14,8 @@ use env_logger::{Env, Target};
 #[cfg(feature = "gpu")]
 use krun_display::DisplayBackend;
 
+#[cfg(all(fork_supported, target_os = "linux", not(feature = "tee")))]
+use devices::virtio::balloon::register_owned_guest_ram_file;
 #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
 use devices::virtio::fs::virtual_entry::{VirtualDirEntry, VirtualEntry, VirtualEntryContent};
 use libc::{c_char, c_int, size_t};
@@ -1893,8 +1895,16 @@ fn build_restore_ctx_with_memory_mode(
             vmm::snapshot::map_guest_memory_file_forkable(&descs, &memory_file)
                 .map_err(|e| format!("promote portable guest memory: {e}"))?
         } else {
-            vmm::snapshot::map_guest_memory_file(&descs, &memory_file)
-                .map_err(|e| format!("map guest memory: {e}"))?
+            let memory = vmm::snapshot::map_guest_memory_file(&descs, &memory_file)
+                .map_err(|e| format!("map guest memory: {e}"))?;
+            // The caller restores from a copy only this VMM maps, so pages the
+            // guest frees may be punched out of it, as from a RAM file this
+            // VMM created. Without it they stay behind as dirty page cache.
+            #[cfg(not(feature = "tee"))]
+            if std::env::var_os("SMOLVM_RESTORE_OWNED").is_some_and(|value| value == "1") {
+                register_owned_guest_ram_file(&memory_file);
+            }
+            memory
         };
         #[cfg(target_os = "macos")]
         let guest_memory = vmm::snapshot::map_owned_macos_memory_file(&descs, &memory_file)
