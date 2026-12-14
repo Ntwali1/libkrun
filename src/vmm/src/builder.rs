@@ -1885,8 +1885,8 @@ pub fn build_microvm(
             .insert_kernel_arg(&format!("maxcpus={}", vcpu_config.vcpu_count))?;
     }
     if let Some(s) = &vm_resources.kernel_cmdline.epilog {
-        vmm.kernel_cmdline.insert_str(s).unwrap();
-    };
+        vmm.kernel_cmdline.insert_str(s)?;
+    }
     if vm_resources.vsock.get().is_some() {
         vmm.kernel_cmdline.insert_kernel_arg(
             if vm_resources.vsock.tsi_flags().contains(TsiFlags::HOST_BIND) {
