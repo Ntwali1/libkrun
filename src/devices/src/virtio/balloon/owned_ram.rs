@@ -6,9 +6,11 @@
 //! lives on in the file. Releasing it means removing it from the file, which is
 //! only safe while no other process maps that file. Checkpoint generations are
 //! independent copies (a sealed memfd, an APFS clone) and restored clones map
-//! someone else's file, so neither is ever released here. The one way another
-//! process maps a live RAM file is a frozen-golden fork, which marks the RAM
-//! shared before it freezes, and from then on nothing is punched.
+//! someone else's file, so neither is ever released here, unless the caller
+//! restores from a copy of its own and says so (`SMOLVM_RESTORE_OWNED=1` on
+//! Linux). The one way another process maps a live RAM file is a frozen-golden
+//! fork, which marks the RAM shared before it freezes, and from then on nothing
+//! is punched.
 
 use std::fs::File;
 use std::sync::{Mutex, RwLock};
