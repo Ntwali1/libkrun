@@ -453,7 +453,20 @@ impl NetWorker {
                     break;
                 }
                 Err(e @ WriteError::Internal(_) | e @ WriteError::ProcessNotRunning) => {
-                    return Err(TxError::Backend(e));
+                    // Drop the frame, as a NIC whose link is down does, but
+                    // give the buffer back: a descriptor never returned is
+                    // lost to the guest for good, and its driver counts the
+                    // frame in flight forever, which stops its transmit
+                    // queue once enough of them pile up (a tap that is down
+                    // fails writes with EIO).
+                    self.tx_frame_len = 0;
+                    tx_queue
+                        .add_used(&self.mem, head_index, 0)
+                        .map_err(TxError::QueueError)?;
+                    raise_irq = true;
+                    if result.is_ok() {
+                        result = Err(TxError::Backend(e));
+                    }
                 }
             }
         }
