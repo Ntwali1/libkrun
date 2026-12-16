@@ -5395,8 +5395,10 @@ pub unsafe extern "C" fn krun_set_root_disk_remount(
                 ctx_cfg.vmr.add_fs_device(FsDeviceConfig {
                     fs_id: "/dev/root".into(),
                     shared_dir: None,
-                    // Default to a conservative 512 MB window.
-                    shm_size: Some(1 << 29),
+                    // No DAX window: this root only serves init.krun until
+                    // init switches to the block device, and a window would
+                    // be saved whole in every snapshot.
+                    shm_size: None,
                     read_only: false,
                     override_stat: false,
                     negative_entries: false,
