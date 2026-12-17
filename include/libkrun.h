@@ -130,7 +130,8 @@ int32_t krun_set_cpu_template(uint32_t ctx_id, uint32_t cpu_template);
  *
  * Arguments:
  *  "ctx_id"    - the configuration context ID.
- *  "block_id"  - a null-terminated string representing the partition.
+ *  "block_id"  - a null-terminated string naming the disk. The guest sees
+ *                its first 20 bytes as the disk's serial (/sys/block/vdX/serial).
  *  "disk_path" - a null-terminated string representing the path leading to the disk image.
  *  "read_only" - whether the mount should be read-only. Required if the caller does not have
  *                write permissions (for disk images in /usr/share).
@@ -178,7 +179,8 @@ int32_t krun_add_disk(uint32_t ctx_id, const char *block_id, const char *disk_pa
  *
  * Arguments:
  *  "ctx_id"      - the configuration context ID.
- *  "block_id"    - a null-terminated string representing the partition.
+ *  "block_id"    - a null-terminated string naming the disk. The guest sees
+ *                  its first 20 bytes as the disk's serial (/sys/block/vdX/serial).
  *  "disk_path"   - a null-terminated string representing the path leading to the disk image.
  *  "disk_format" - the disk image format (i.e. KRUN_DISK_FORMAT_{RAW, QCOW2})
  *  "read_only"   - whether the mount should be read-only. Required if the caller does not have
@@ -226,7 +228,8 @@ int32_t krun_add_disk2(uint32_t ctx_id,
  *
  * Arguments:
  *  "ctx_id"      - the configuration context ID.
- *  "block_id"    - a null-terminated string representing the partition.
+ *  "block_id"    - a null-terminated string naming the disk. The guest sees
+ *                  its first 20 bytes as the disk's serial (/sys/block/vdX/serial).
  *  "disk_path"   - a null-terminated string representing the path leading to the disk image.
  *  "disk_format" - the disk image format (i.e. KRUN_DISK_FORMAT_{RAW, QCOW2})
  *  "read_only"   - whether the mount should be read-only. Required if the caller does not have
