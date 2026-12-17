@@ -6,15 +6,9 @@
 // found in the THIRD-PARTY file.
 
 use std::cmp;
-use std::convert::From;
+#[cfg(target_os = "windows")]
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-#[cfg(target_os = "linux")]
-use std::os::linux::fs::MetadataExt;
-#[cfg(target_os = "macos")]
-use std::os::macos::fs::MetadataExt;
-use std::path::PathBuf;
-use std::result;
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 
@@ -37,22 +31,13 @@ use virtio_bindings::{
 };
 use vm_memory::{ByteValued, GuestMemoryMmap};
 
-#[cfg(target_os = "windows")]
-use std::mem::MaybeUninit;
-#[cfg(target_os = "windows")]
-use std::os::windows::io::AsRawHandle;
-#[cfg(target_os = "windows")]
-use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-};
-
 use super::worker::{AsyncIo, BlockWorker, PreparedAsyncIo, take_prepared_async_io};
 use super::{
     super::{
         ActivateResult, DeviceQueue, DeviceState, QueueConfig, TYPE_BLOCK, VirtioDevice,
         VmmExitObserver,
     },
-    Error, NUM_QUEUES, QUEUE_CONFIG, SECTOR_SHIFT, SECTOR_SIZE,
+    NUM_QUEUES, QUEUE_CONFIG, SECTOR_SHIFT, SECTOR_SIZE,
 };
 
 use crate::virtio::{
@@ -303,51 +288,15 @@ impl DiskProperties {
         &self.image_id
     }
 
-    fn build_device_id(disk_file: &File) -> result::Result<String, Error> {
-        // This is how kvmtool does it.
-        #[cfg(unix)]
-        let device_id = {
-            let blk_metadata = disk_file.metadata().map_err(Error::GetFileMetadata)?;
-            format!(
-                "{}{}{}",
-                blk_metadata.st_dev(),
-                blk_metadata.st_rdev(),
-                blk_metadata.st_ino()
-            )
-        };
-        #[cfg(target_os = "windows")]
-        let device_id = {
-            let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-            let ret =
-                unsafe { GetFileInformationByHandle(disk_file.as_raw_handle(), info.as_mut_ptr()) };
-            if ret != 0 {
-                let info = unsafe { info.assume_init() };
-                format!(
-                    "{}{}{}",
-                    info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
-                )
-            } else {
-                return Err(Error::GetFileMetadata(io::Error::last_os_error()));
-            }
-        };
-        Ok(device_id)
-    }
-
-    fn build_disk_image_id(disk_file: &File) -> Vec<u8> {
-        let mut default_id = vec![0; VIRTIO_BLK_ID_BYTES as usize];
-        match Self::build_device_id(disk_file) {
-            Err(_) => {
-                warn!("Could not generate device id. We'll use a default.");
-            }
-            Ok(m) => {
-                // The kernel only knows to read a maximum of VIRTIO_BLK_ID_BYTES.
-                // This will also zero out any leftover bytes.
-                let disk_id = m.as_bytes();
-                let bytes_to_copy = cmp::min(disk_id.len(), VIRTIO_BLK_ID_BYTES as usize);
-                default_id[..bytes_to_copy].clone_from_slice(&disk_id[..bytes_to_copy])
-            }
-        }
-        default_id
+    /// The disk's virtio-blk serial (VIRTIO_BLK_T_GET_ID): the caller's block
+    /// id, truncated to the VIRTIO_BLK_ID_BYTES the guest reads and padded
+    /// with zeros, so the guest can tell disks apart by the caller's name
+    /// for them (/sys/block/vdX/serial, /dev/disk/by-id).
+    fn build_disk_image_id(block_id: &str) -> Vec<u8> {
+        let mut id = vec![0; VIRTIO_BLK_ID_BYTES as usize];
+        let n = cmp::min(block_id.len(), id.len());
+        id[..n].copy_from_slice(&block_id.as_bytes()[..n]);
+        id
     }
 
     pub fn cache_type(&self) -> CacheType {
@@ -701,12 +650,7 @@ impl Block {
                 "the async block engine currently supports buffered disks only",
             ));
         }
-        let disk_image = OpenOptions::new()
-            .read(true)
-            .write(!is_disk_read_only)
-            .open(PathBuf::from(&disk_image_path))?;
-
-        let disk_image_id = DiskProperties::build_disk_image_id(&disk_image);
+        let disk_image_id = DiskProperties::build_disk_image_id(&id);
 
         let relaxed_sync = sync_mode == SyncMode::Relaxed;
         let (disk_image, discard_alignment) = open_disk_format(
@@ -1205,6 +1149,22 @@ impl VmmExitObserver for Block {
             self.id,
             (started.elapsed() - flushed).as_millis()
         );
+    }
+}
+
+#[cfg(test)]
+mod disk_id_tests {
+    use super::*;
+
+    #[test]
+    fn the_serial_is_the_block_id() {
+        let id = DiskProperties::build_disk_image_id("rw");
+        assert_eq!(id.len(), VIRTIO_BLK_ID_BYTES as usize);
+        assert_eq!(&id[..3], b"rw\0");
+        assert!(id[2..].iter().all(|&b| b == 0));
+        // Longer ids are cut to what the guest reads, with no terminator.
+        let id = DiskProperties::build_disk_image_id("a-block-id-of-twenty-five");
+        assert_eq!(id, b"a-block-id-of-twenty".to_vec());
     }
 }
 
